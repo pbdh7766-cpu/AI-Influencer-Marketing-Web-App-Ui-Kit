@@ -1,0 +1,592 @@
+
+INFLUEX
+Software Requirements Document
+Influencer Marketing Platform — SRD v1.0
+Prepared for engineering handoff
+Document Owner: Delowar · Product Design
+
+Document Control
+Field
+Value
+Product Name
+Influex
+Document Version
+v1.0
+Date
+August 15, 2026
+Status
+Draft — Ready for Engineering Review
+Scope
+Full platform: 19 modules, MVP through Phase 3
+Target MVP Timeline
+14 weeks (Phase 1)
+
+Revision History
+Version
+Date
+Author
+Change Summary
+v1.0
+2026-08-15
+Delowar
+Initial engineering-grade SRD covering all 19 modules, RBAC matrix, data model, and 3-phase release plan.
+
+Table of Contents
+TOC \h \o &quot;1-3&quot;
+
+1. Product Overview
+1.1 Purpose
+Influex is a SaaS platform that lets brands and agencies discover influencers, manage relationships through a CRM pipeline, run and track campaigns end-to-end, route content through structured approvals, handle contracts and creator payouts, and measure ROI — replacing the current mix of spreadsheets, DMs, and disconnected tools most marketing teams rely on today.
+1.2 Objectives
+Reduce time-to-launch for an influencer campaign from weeks to days by centralizing discovery, outreach, and briefing.
+Give brands defensible ROI reporting that ties spend directly to reach, engagement, and conversions.
+Remove financial risk and manual admin from creator payments through structured contracts and payout workflows.
+Support agencies managing many client brands from a single, permission-isolated workspace.
+1.3 Target Users
+Persona
+Description
+Primary Goals
+Brand Marketing Manager
+In-house marketer running influencer campaigns for one brand.
+Fast creator discovery, clear campaign status, provable ROI.
+Agency Account Manager
+Manages influencer campaigns across multiple client brands.
+Workspace isolation per client, white-labeled reporting, efficient multi-campaign oversight.
+Finance / Ops
+Approves and processes creator payments.
+Accurate rate tracking, payout approval control, audit-ready records.
+Content Reviewer
+Brand or agency staff reviewing creator content pre-publish.
+Fast, clear feedback loop; brand-safety compliance.
+Creator (external)
+Influencer fulfilling deliverables for one or more brands.
+Clear briefs, simple content submission, timely payment.
+
+2. Scope
+2.1 In Scope (v1.0)
+All 19 modules defined in Section 4, delivered across the three-phase release plan in Section 7.
+2.2 Out of Scope (v1.0)
+Native mobile apps (creator portal and brand dashboard are responsive web only at launch).
+AI-generated content creation tools (briefing and review only, not content generation).
+Built-in ad-spend management/boosting of creator content (paid media amplification is a future consideration).
+In-house creator-data crawling (relies on third-party data provider integrations, see INT module).
+
+3. Assumptions &amp; Key Architectural Decisions
+All monetary values are stored as integer minor units (cents) — never floats — consistent with financial-data best practice.
+The database is multi-tenant PostgreSQL with tenant_id enforced at the row level on every tenant-scoped table, not solely at the application layer.
+Currency exchange rates for cross-border payouts are snapshotted at the moment of payout approval, not at invoice creation, to reflect the rate actually paid.
+Third-party social platform data (followers, engagement) is cached and refreshed on a rolling schedule rather than fetched live on every request, to control API costs and latency.
+Discovery-module public profile data depends on a licensed third-party creator-data provider; Influex does not scrape platforms directly.
+Creator portal users are a distinct user type from brand/agency staff and never share the same authentication scope or data visibility.
+
+4. Functional Requirements by Module
+Each module lists its functional requirements (FR) with a unique ID in the format FR-[MODULE]-[NNN]. These IDs should be preserved through engineering tickets and QA test cases for traceability.
+1. Authentication &amp; Account Security
+Handles identity verification, session management, and account-level security for all user types (brand-side staff, agency staff, and creator portal users).
+FR-AUTH-001  Users can register via email/password with mandatory email verification before first login.
+FR-AUTH-002  Users can authenticate via Google and Microsoft OAuth (SSO) in addition to email/password.
+FR-AUTH-003  System enforces password complexity (min. 10 characters, 1 number, 1 symbol) and rejects breached passwords via HaveIBeenPwned API check.
+FR-AUTH-004  Users can enable Two-Factor Authentication (TOTP via authenticator app) from account settings.
+FR-AUTH-005  Organization Owners can enforce mandatory 2FA for all members of their organization.
+FR-AUTH-006  System supports &apos;Forgot Password&apos; flow with time-limited (30-minute) reset tokens sent via email.
+FR-AUTH-007  System locks an account for 15 minutes after 5 consecutive failed login attempts.
+FR-AUTH-008  Users can view and revoke active sessions/devices from a &apos;Security&apos; settings tab.
+FR-AUTH-009  System issues short-lived JWT access tokens (15 min) with refresh tokens (7 days, rotating) for API authentication.
+FR-AUTH-010  Creator portal users authenticate through a separate, scoped login (no access to brand-side data structures).
+FR-AUTH-011  System logs all authentication events (login, logout, failed attempt, password change) to the audit log.
+FR-AUTH-012  Organization Owners can force-logout all sessions for a specific user (e.g., on offboarding).
+2. Roles, Permissions &amp; Access Control
+Defines the permission model governing what each user type can view, edit, or execute within an organization&apos;s workspace.
+FR-RBAC-001  System ships with 6 predefined roles: Owner, Admin, Campaign Manager, Content Reviewer, Finance, and Viewer (read-only).
+FR-RBAC-002  Organization Owners can create Custom Roles by combining granular permissions (module x action) beyond the predefined set.
+FR-RBAC-003  Permissions are enforced at both the API layer and UI layer (UI hides actions the role cannot perform; API rejects them regardless of UI state).
+FR-RBAC-004  Each permission is scoped to a module and an action: View, Create, Edit, Delete, Approve, Export.
+FR-RBAC-005  Only Owners can delete the organization, transfer ownership, or modify billing.
+FR-RBAC-006  Only Finance role (or higher) can view payment amounts, approve payouts, and export financial reports.
+FR-RBAC-007  Content Reviewer role can approve/reject submitted content but cannot create or edit campaigns.
+FR-RBAC-008  Role changes take effect immediately (session permissions refresh without requiring re-login).
+FR-RBAC-009  System prevents removal of the last remaining Owner from an organization.
+FR-RBAC-010  Creator portal users have an entirely separate permission scope limited to their own deliverables, messages, contracts, and payment status.
+3. Multi-Tenant Organization &amp; Workspace Management
+Governs how brands, agencies, and their sub-brands are structured as isolated tenants within Influex, including agency-managed multi-client setups.
+FR-ORG-001  Each Organization is a fully isolated tenant; no data (creators, campaigns, messages) is visible across tenants under any circumstance.
+FR-ORG-002  Agencies can create multiple Client Workspaces under one Agency account, each functioning as its own isolated tenant.
+FR-ORG-003  Agency users can switch between Client Workspaces via a workspace switcher without re-authenticating.
+FR-ORG-004  Organization Owners can invite team members by email with a pre-assigned role.
+FR-ORG-005  Pending invitations expire after 7 days and can be resent or revoked.
+FR-ORG-006  Organization settings include: name, logo, primary brand color, default currency, and timezone.
+FR-ORG-007  System supports soft-delete of an organization (90-day recovery window) before permanent deletion.
+FR-ORG-008  Organization-level usage limits (seats, active campaigns, creator records) are enforced based on the subscribed plan tier.
+FR-ORG-009  Data exported from one organization can never be imported directly into another tenant without explicit re-authentication as that tenant.
+FR-ORG-010  System enforces tenant isolation at the database layer via a mandatory tenant_id filter on every query, not solely at the application layer.
+4. Onboarding &amp; Workspace Setup
+First-run experience guiding a new organization from signup to first usable campaign.
+FR-ONB-001  New Owners complete a guided 5-step setup wizard: company profile, invite team, connect first social integration, import/add first creators, create first campaign.
+FR-ONB-002  System offers a &apos;Skip for now&apos; option on every onboarding step except organization name.
+FR-ONB-003  System pre-populates a sample campaign and 3 sample creator profiles (clearly marked &apos;Demo Data&apos;) for new workspaces to explore before adding real data.
+FR-ONB-004  Onboarding progress is shown as a persistent checklist widget until all steps are completed or dismissed.
+FR-ONB-005  System sends a triggered email sequence (day 1, 3, 7) with setup tips if onboarding is incomplete.
+FR-ONB-006  Users can bulk-import existing creator contacts via CSV with column-mapping during onboarding.
+FR-ONB-007  System validates CSV imports and reports row-level errors (e.g., invalid email, duplicate handle) before committing the import.
+FR-ONB-008  Agencies choosing the &apos;Agency&apos; account type are routed to a separate onboarding path that creates the first Client Workspace instead of a single organization.
+5. Creator Discovery &amp; Search
+Searchable, filterable database of influencer profiles used to source new creators for campaigns.
+FR-DISC-001  Users can search creators by keyword (name, handle, niche/category tags).
+FR-DISC-002  Users can filter by platform (Instagram, TikTok, YouTube, X), follower range, engagement rate range, audience gender split, audience age range, and audience location.
+FR-DISC-003  Search results display a composite Engagement Score (0-100) calculated from likes/comments/shares relative to follower count over the last 90 days.
+FR-DISC-004  System flags suspected fake-follower profiles with a &apos;Follower Authenticity&apos; warning badge based on follower growth anomalies.
+FR-DISC-005  Users can save any filter combination as a named Saved Search for reuse.
+FR-DISC-006  Users can save individual creators to a Shortlist directly from search results.
+FR-DISC-007  System supports &apos;Similar Creators&apos; suggestions based on audience overlap and content-category similarity to a selected creator.
+FR-DISC-008  Search supports pagination and sort by: relevance, follower count, engagement rate, last active date.
+FR-DISC-009  Users can bulk-add all creators from a search result page to a Shortlist or directly into CRM.
+FR-DISC-010  System caches third-party platform data (followers, engagement) and refreshes it on a rolling 24-hour schedule per profile.
+FR-DISC-011  Users can export search results (up to 500 rows) to CSV, respecting role-based export permission.
+FR-DISC-012  Discovery results indicate whether a creator already exists in the organization&apos;s CRM (previously contacted) to avoid duplicate outreach.
+FR-DISC-013  System supports advanced boolean search on bio/keyword fields (AND/OR/NOT operators) for power users.
+FR-DISC-014  Users can filter by estimated cost-per-post range (derived from historical rate data where available).
+FR-DISC-015  Discovery module respects a per-plan monthly search-result cap (e.g., 1,000 unlocked profiles/month on Starter tier).
+FR-DISC-016  Locked/unrevealed profile contact details require an &apos;unlock&apos; action that consumes one credit from the plan&apos;s monthly allotment.
+6. Creator Profiles &amp; Data Enrichment
+The detailed record view for an individual creator, aggregating public data and organization-specific notes.
+FR-PROF-001  Creator profile displays connected social accounts with per-platform follower count, engagement rate, and posting frequency.
+FR-PROF-002  Creator profile shows historical content samples (last 12 posts) with individual post-level engagement metrics.
+FR-PROF-003  Creator profile displays audience demographic breakdown (age, gender, top locations) where available from platform APIs.
+FR-PROF-004  Users can add private internal notes to a creator profile, visible only within their organization.
+FR-PROF-005  Users can tag creators with custom labels (e.g., &apos;VIP&apos;, &apos;Do Not Contact&apos;, &apos;Nano-influencer&apos;) for internal segmentation.
+FR-PROF-006  Creator profile shows a full timeline of past campaigns run with this creator within the organization, including performance and payout history.
+FR-PROF-007  Creator profile displays current CRM pipeline stage (see CRM module) prominently at the top of the record.
+FR-PROF-008  Users can manually edit/override auto-fetched metrics if a platform API value is stale or incorrect, with the override flagged as manual.
+FR-PROF-009  Creator profile supports attaching files (media kits, past contracts) up to 25MB per file.
+FR-PROF-010  System merges duplicate creator profiles (same handle detected twice) with a manual merge-confirmation step.
+7. Creator CRM &amp; Relationship Management
+Pipeline-based relationship tracking for every creator a brand has contacted, negotiated with, or worked with.
+FR-CRM-001  CRM presents creators in a Kanban pipeline with configurable stages (default: New Lead, Contacted, Negotiating, Contracted, Active, Completed, Archived).
+FR-CRM-002  Users can drag-and-drop creators between pipeline stages; each move is timestamped and logged.
+FR-CRM-003  Organization Owners/Admins can customize pipeline stage names and add/remove stages.
+FR-CRM-004  Each creator card in the pipeline displays assigned owner (internal team member), last activity date, and next follow-up date.
+FR-CRM-005  Users can set follow-up reminders on a creator record; overdue follow-ups surface in a daily digest.
+FR-CRM-006  CRM supports filtering the pipeline board by assigned owner, campaign, tag, or stage.
+FR-CRM-007  Users can log manual activities (call, email sent outside platform, meeting) against a creator record for history-keeping.
+FR-CRM-008  System auto-logs in-platform activities (message sent, contract sent, payment made) to the creator&apos;s activity timeline.
+FR-CRM-009  Users can bulk-move or bulk-tag multiple creators selected from the pipeline board.
+FR-CRM-010  CRM supports a list view alternative to Kanban, sortable by any column.
+FR-CRM-011  System restricts visibility of a creator record to the assigned owner and Admins/Owners only, if &apos;Private Assignment&apos; is enabled by the org.
+FR-CRM-012  Users can convert a CRM creator record directly into a Campaign invitation without re-entering contact details.
+FR-CRM-013  CRM shows a rate-history log (all rates previously agreed with this creator across campaigns) for negotiation reference.
+FR-CRM-014  System sends an internal notification when a creator has been in the same pipeline stage for longer than a configurable threshold (e.g., 14 days), flagging stalled deals.
+8. Campaign Management
+Central workspace for planning, launching, and tracking influencer campaigns from brief to completion.
+FR-CAMP-001  Users can create a campaign with: name, objective (awareness/conversion/UGC/affiliate), start/end date, total budget, and target platforms.
+FR-CAMP-002  Users can build a campaign brief using a rich-text editor, with support for attaching reference images and brand guidelines.
+FR-CAMP-003  System supports reusable Brief Templates that can be duplicated into new campaigns.
+FR-CAMP-004  Users can invite creators to a campaign directly from Discovery, CRM, or by manual entry.
+FR-CAMP-005  Each creator invited to a campaign has an individual deliverables list (e.g., &apos;2 Instagram Reels, 1 Story set&apos;) with due dates.
+FR-CAMP-006  Creators can accept or decline a campaign invitation from their creator portal.
+FR-CAMP-007  Campaign dashboard shows aggregate status: creators invited / accepted / content submitted / approved / live / paid.
+FR-CAMP-008  Users can set a per-creator agreed rate and payment terms at the point of campaign invitation.
+FR-CAMP-009  System supports 4 campaign types with tailored fields: Gifting (no cash payment), Paid/Flat-fee, Affiliate/Commission, Ambassador (recurring/retainer).
+FR-CAMP-010  Campaign budget view shows allocated vs. spent vs. remaining budget in real time as payments are processed.
+FR-CAMP-011  Users can duplicate a past campaign (including creator list and brief) as a starting point for a new one.
+FR-CAMP-012  Campaign timeline view (Gantt-style) shows all creator deliverable due dates on one visual calendar.
+FR-CAMP-013  System sends automated reminder notifications to creators as deliverable due dates approach (configurable: 3 days, 1 day before).
+FR-CAMP-014  Users can archive a completed campaign, which locks it from further edits but keeps it visible in reporting.
+FR-CAMP-015  Campaign-level permissions can restrict a Campaign Manager&apos;s visibility to only campaigns they were added to (if org enables restricted visibility).
+FR-CAMP-016  System supports campaign-level custom fields (e.g., internal cost-center code) for enterprise reporting needs.
+FR-CAMP-017  Users can clone deliverable requirements across multiple creators at once within a campaign.
+FR-CAMP-018  Campaign status auto-updates to &apos;Completed&apos; once all creator deliverables are marked Live and all payments are marked Paid.
+9. Content Approval Workflow
+Structured review pipeline for creator-submitted drafts prior to publishing, ensuring brand-safety and brief compliance.
+FR-CONT-001  Creators upload draft content (image, video, or caption text) against a specific deliverable from their portal.
+FR-CONT-002  Reviewers receive an in-app and email notification when a new draft is submitted.
+FR-CONT-003  Reviewers can leave threaded comments and pinned annotations directly on an image/video timestamp.
+FR-CONT-004  Reviewers can approve, request changes, or reject a submission; each action requires a status-change comment.
+FR-CONT-005  Creators are notified immediately of a status change and can view the reviewer&apos;s comments in one place.
+FR-CONT-006  System maintains full version history of every draft submitted for a deliverable (not overwritten on resubmission).
+FR-CONT-007  Approval status per deliverable: Submitted, In Review, Changes Requested, Approved, Live, Rejected.
+FR-CONT-008  Users can configure multi-step approval (e.g., Content Reviewer approves, then Brand Owner gives final sign-off) per campaign.
+FR-CONT-009  Once content is marked &apos;Approved&apos;, the creator can mark it &apos;Live&apos; and paste the published post URL.
+FR-CONT-010  System periodically checks the live post URL is still active (not deleted) via scheduled link-checks, flagging takedowns.
+FR-CONT-011  Users can set a brand-safety checklist (e.g., &apos;includes #ad disclosure&apos;, &apos;logo visible&apos;) that must be manually confirmed before approval.
+FR-CONT-012  Bulk approval action available for campaigns with many low-risk gifting-tier deliverables.
+FR-CONT-013  System supports an SLA timer showing how long a draft has been awaiting review, escalating after a configurable threshold.
+FR-CONT-014  Rejected content can be resubmitted by the creator without losing the original comment thread history.
+10. Contracts &amp; E-Signature
+Generates, sends, and tracks legally binding agreements between the organization and each creator.
+FR-CTR-001  Users can generate a contract from a reusable Contract Template with fields auto-filled from the campaign and creator record (rate, deliverables, usage rights, timeline).
+FR-CTR-002  System supports organization-uploaded custom contract templates (DOCX/PDF with merge fields).
+FR-CTR-003  Contracts support in-platform e-signature by both the organization signatory and the creator.
+FR-CTR-004  System timestamps and IP-logs each signature event for audit/legal purposes.
+FR-CTR-005  Contract status is tracked: Draft, Sent, Viewed, Signed, Countersigned, Expired.
+FR-CTR-006  Users can set a contract expiration date after which an unsigned contract auto-voids and notifies the sender.
+FR-CTR-007  Signed contracts are stored as immutable PDFs attached to both the campaign and the creator profile.
+FR-CTR-008  System supports usage-rights clauses with explicit duration and channel fields (e.g., &apos;paid social usage, 90 days, Meta platforms only&apos;).
+FR-CTR-009  Users can send a contract amendment as a new versioned document without deleting the original signed record.
+FR-CTR-010  Finance-role users can view contract payment terms directly from the contract record to reconcile against Payments module.
+11. Payments &amp; Payouts
+Manages rate agreements, invoicing, and creator payouts, including milestone and performance-based payment structures.
+FR-PAY-001  All monetary values are stored as integer minor units (e.g., cents) to avoid floating-point rounding errors.
+FR-PAY-002  Users can define a payment structure per creator/campaign: Full upfront, 50/50 split, Milestone-based, or Performance-based (CPA/affiliate commission).
+FR-PAY-003  System generates a payout record automatically when a milestone condition (e.g., &apos;content approved&apos;) is met, requiring Finance sign-off before disbursement.
+FR-PAY-004  Finance-role users can review a queue of Pending payouts and approve, hold, or reject each individually or in bulk.
+FR-PAY-005  System supports payout via direct bank transfer, PayPal, or Stripe Connect, based on creator&apos;s configured payout method.
+FR-PAY-006  Creators set up their own payout method and tax information (e.g., W-9/W-8BEN) through their portal, never entered by brand staff.
+FR-PAY-007  System generates downloadable payment receipts/remittance advice for both brand and creator per transaction.
+FR-PAY-008  Payout status is tracked: Pending Approval, Approved, Processing, Paid, Failed.
+FR-PAY-009  Failed payouts trigger an automatic notification to Finance role with the failure reason from the payment processor.
+FR-PAY-010  System supports multi-currency payouts with the exchange rate snapshotted at time of payout approval (not at time of invoice creation).
+FR-PAY-011  Users can view a running total of committed-but-unpaid liabilities per campaign to track cash-flow exposure.
+FR-PAY-012  System enforces a maximum single-payout threshold requiring dual-approval (configurable per organization) for large transactions.
+FR-PAY-013  Performance-based payouts pull conversion data from the Affiliate Tracking module to auto-calculate commission owed.
+FR-PAY-014  Finance-role users can export a payout batch as a CSV formatted for direct upload to their banking portal.
+FR-PAY-015  System retains full payout audit history per creator across all campaigns for 1099/tax-reporting purposes.
+FR-PAY-016  Organizations can set default payment terms (e.g., Net 30 from content going live) applied automatically to new campaigns.
+12. Affiliate Tracking &amp; UTM Links
+Generates and tracks unique trackable links/codes per creator to measure clicks and conversions for performance-based campaigns.
+FR-AFF-001  System auto-generates a unique UTM-tagged tracking link per creator per campaign.
+FR-AFF-002  System auto-generates a unique discount/referral code per creator where the organization&apos;s e-commerce platform supports code-based attribution.
+FR-AFF-003  System records click events on tracking links with timestamp, referrer, and device type (no personally identifiable visitor data stored).
+FR-AFF-004  System supports webhook or API-based conversion event ingestion from connected e-commerce platforms (e.g., Shopify) to attribute sales to a creator&apos;s link/code.
+FR-AFF-005  Users can view a real-time leaderboard of top-performing creators by clicks, conversions, and revenue generated per campaign.
+FR-AFF-006  Affiliate dashboard displays conversion rate (conversions/clicks) and average order value per creator.
+FR-AFF-007  System supports configurable attribution windows (e.g., 7-day or 30-day post-click) for counting a conversion toward a creator.
+FR-AFF-008  Users can manually adjust/void a conversion event (e.g., refunded order) which recalculates the associated commission owed.
+FR-AFF-009  Creators can view their own real-time click/conversion/earnings stats from their portal.
+FR-AFF-010  System supports tiered commission rules (e.g., higher % after $1,000 in sales) configurable per campaign.
+13. Communication Hub / Messaging
+In-platform messaging between brand teams and creators, keeping negotiation and coordination history centralized.
+FR-MSG-001  Users can start a direct message thread with any creator from their CRM profile or campaign record.
+FR-MSG-002  Messaging supports text, file attachments (up to 25MB), and emoji reactions.
+FR-MSG-003  Threads display read receipts and typing indicators.
+FR-MSG-004  Users can save reusable Quick Reply templates (e.g., standard outreach message) accessible from the compose box.
+FR-MSG-005  All messages are automatically logged to the relevant creator&apos;s activity timeline (see CRM module).
+FR-MSG-006  System supports a &apos;Convert to Contract&apos; quick action from within a message thread, pre-filling agreed terms mentioned in the conversation into a new contract draft.
+FR-MSG-007  Team members can @-mention colleagues within an internal-only note thread attached to a creator (not visible to the creator).
+FR-MSG-008  Users receive email notification digests for unread messages older than 4 hours (configurable).
+FR-MSG-009  Creators access the same message thread from their portal with a simplified, brand-agnostic inbox view across all organizations they work with.
+FR-MSG-010  System supports thread archiving and search across all historical messages by keyword.
+FR-MSG-011  Blocked/archived creators cannot initiate new message threads but historical threads remain viewable.
+FR-MSG-012  Message threads support basic rich-text formatting (bold, italics, links) but not embedded scripts (XSS-sanitized).
+14. Performance Analytics &amp; Reporting
+Aggregates campaign and creator performance data into dashboards and exportable reports to demonstrate ROI.
+FR-ANLY-001  Campaign dashboard displays total reach, impressions, engagement, clicks, conversions, and spend in one summary view.
+FR-ANLY-002  System calculates and displays ROI and Cost-Per-Engagement/Cost-Per-Acquisition automatically from spend and performance data.
+FR-ANLY-003  Users can filter analytics by date range, campaign, creator, platform, or tag.
+FR-ANLY-004  System pulls live post-level metrics (likes, comments, shares, views) via connected platform APIs on a scheduled refresh (every 6 hours).
+FR-ANLY-005  Users can compare performance across multiple campaigns side-by-side in a single view.
+FR-ANLY-006  Users can compare performance across multiple creators within a campaign to identify top performers.
+FR-ANLY-007  System generates a branded, exportable PDF campaign report suitable for sharing with stakeholders/clients.
+FR-ANLY-008  Users can export raw performance data as CSV for use in external BI tools.
+FR-ANLY-009  Dashboard supports a date-over-date or campaign-over-campaign comparison toggle (e.g., &apos;vs. last campaign&apos;).
+FR-ANLY-010  System flags creators whose actual performance is significantly below their historical average engagement rate (&apos;underperformance&apos; flag).
+FR-ANLY-011  System auto-tags top-performing creators (top 10% by ROI) for easy re-engagement in future campaigns.
+FR-ANLY-012  Agencies can generate a white-labeled report (agency logo, no Influex branding) for their end clients on applicable plan tiers.
+FR-ANLY-013  Reporting module respects role-based visibility: Finance sees spend/ROI, Content Reviewers see engagement/quality metrics only.
+FR-ANLY-014  Users can schedule recurring automated report delivery (e.g., weekly campaign summary emailed every Monday).
+FR-ANLY-015  System provides a dedicated Creator Performance History report showing a single creator&apos;s results across all past campaigns.
+FR-ANLY-016  Analytics dashboard includes a funnel visualization: Invited → Accepted → Content Live → Converted, for affiliate/conversion campaigns.
+15. Social Platform &amp; Third-Party Integrations
+Manages OAuth connections to social platforms and e-commerce tools required to power discovery, analytics, and affiliate tracking.
+FR-INT-001  Organizations can connect their own Instagram Business, TikTok, and YouTube accounts via OAuth for first-party analytics access.
+FR-INT-002  System integrates with a third-party social-data provider (e.g., a creator-data API) to power the Discovery module&apos;s public profile data.
+FR-INT-003  System integrates with Shopify and WooCommerce for order/conversion data ingestion (Affiliate module).
+FR-INT-004  System supports Stripe Connect and PayPal Payouts integration for the Payments module.
+FR-INT-005  System supports a native Zapier/Make integration to allow no-code automation with external tools.
+FR-INT-006  Public REST API is available on higher-tier plans, with API-key based authentication and rate limiting.
+FR-INT-007  System provides webhook subscriptions for key events (campaign completed, payout sent, content approved) for external system integration.
+FR-INT-008  Integration settings page shows connection health status (Connected/Expired/Error) per integration with a one-click reconnect action.
+FR-INT-009  System gracefully degrades Discovery/Analytics features with a clear in-app message if a third-party data provider is temporarily unavailable, rather than failing silently.
+FR-INT-010  OAuth tokens for connected accounts are encrypted at rest and automatically refreshed before expiry.
+FR-INT-011  Organizations can disconnect any integration at any time, immediately revoking stored tokens.
+FR-INT-012  System logs all inbound/outbound integration API calls for debugging and support purposes (retained 30 days).
+16. Notifications &amp; Alerts
+Centralized in-app and email notification system keeping users and creators informed of relevant events.
+FR-NOTIF-001  System delivers in-app notifications (bell icon) for: new message, content submitted, content status change, contract signed, payment sent, follow-up due.
+FR-NOTIF-002  Users can configure per-event-type notification preferences (in-app only, email only, both, or muted).
+FR-NOTIF-003  System sends a daily digest email summarizing unread notifications, sent at a user-configurable time.
+FR-NOTIF-004  Creators receive notifications for: campaign invitation, content feedback, contract to sign, payment sent.
+FR-NOTIF-005  Notification center supports mark-as-read (individually or all) and a 30-day notification history.
+FR-NOTIF-006  Critical notifications (payment failed, contract expiring in 24 hours) are always sent via email regardless of user preference.
+FR-NOTIF-007  System supports browser push notifications (opt-in) for real-time alerts while the app is in a background tab.
+FR-NOTIF-008  Admins can configure organization-wide default notification settings applied to newly invited members.
+17. Billing &amp; Subscription (Platform SaaS Billing)
+Manages the organization&apos;s own subscription to Influex itself (distinct from creator payouts in the Payments module).
+FR-BILL-001  System offers tiered subscription plans (e.g., Starter, Growth, Agency, Enterprise) differentiated by seats, discovery credits, active campaigns, and API access.
+FR-BILL-002  Billing integrates with Stripe Billing for subscription management, invoicing, and card payments.
+FR-BILL-003  Organization Owners can view current plan, usage against plan limits, and upgrade/downgrade at any time.
+FR-BILL-004  System prorates charges automatically on mid-cycle plan upgrades.
+FR-BILL-005  Organizations approaching a usage limit (e.g., 90% of discovery credits) receive an in-app and email warning.
+FR-BILL-006  Failed subscription payments trigger a dunning email sequence and a grace period (7 days) before feature restriction.
+FR-BILL-007  Owners can download past invoices as PDF from a Billing History tab.
+FR-BILL-008  System supports annual billing with a discount rate, invoiced upfront.
+FR-BILL-009  Enterprise-tier organizations can be configured for invoice-based (net-30) billing instead of card-on-file.
+FR-BILL-010  Agencies on the Agency plan are billed centrally with usage rolling up across all managed Client Workspaces.
+FR-BILL-011  System supports add-on purchases (e.g., extra discovery credits) as one-time charges outside the base subscription.
+FR-BILL-012  Cancelling a subscription retains data in read-only mode for 30 days before the org is scheduled for deletion.
+18. Admin Panel &amp; Platform Configuration
+Organization-level and (for Influex staff) platform-level administrative controls.
+FR-ADMIN-001  Organization Admin panel lists all team members with role, status (active/invited/deactivated), and last login date.
+FR-ADMIN-002  Admins can deactivate a user without deleting their historical activity/audit records.
+FR-ADMIN-003  Admins can configure organization-wide defaults: default currency, default payment terms, default pipeline stages, default approval workflow.
+FR-ADMIN-004  Admins can manage the library of reusable templates: brief templates, contract templates, quick-reply templates.
+FR-ADMIN-005  Admins can view an organization-level usage dashboard (seats used, campaigns active, storage used).
+FR-ADMIN-006  Internal Influex platform-admin console (staff-only) allows support impersonation of an organization with explicit audit logging of the impersonation session.
+FR-ADMIN-007  Platform-admin console allows Influex staff to adjust plan limits, issue credits, or extend trials for support purposes.
+FR-ADMIN-008  Platform-admin console provides system-wide health dashboards (API uptime, integration provider status, queue backlogs).
+FR-ADMIN-009  Organization Admins can configure custom fields available across Campaigns and Creator Profiles.
+FR-ADMIN-010  Admins can export a full organization data backup (creators, campaigns, contracts metadata) for portability.
+19. Audit Log, Compliance &amp; Data Retention
+Provides traceability of sensitive actions and supports data-protection compliance obligations.
+FR-AUDIT-001  System maintains an immutable audit log of all sensitive actions: login, role change, payment approval, contract signature, data export, user deactivation.
+FR-AUDIT-002  Audit log entries record: actor, action, timestamp, affected record, and IP address.
+FR-AUDIT-003  Only Owners and Admins can view the organization&apos;s audit log; entries cannot be edited or deleted by any user.
+FR-AUDIT-004  System supports a data-subject deletion request workflow (e.g., GDPR/CCPA) for creator personal data, with a documented retention override for legally required financial records.
+FR-AUDIT-005  System provides a Data Processing Addendum and lists all sub-processors (payment, hosting, data-enrichment providers) for compliance review.
+FR-AUDIT-006  Audit logs are retained for a minimum of 2 years and are exportable by Owners for compliance audits.
+FR-AUDIT-007  System encrypts personally identifiable information (creator tax IDs, bank details) at rest using field-level encryption in addition to full-disk encryption.
+FR-AUDIT-008  System supports configurable data-retention policies per organization for archived campaigns (e.g., auto-purge after 3 years).
+FR-AUDIT-009  Creators can request an export of all their own personal data held by an organization directly through their portal.
+FR-AUDIT-010  System logs and alerts on anomalous data-export volume (e.g., a single user exporting the entire creator database) as a potential security signal.
+
+5. Roles &amp; Permissions Matrix
+Predefined roles: Owner, Admin, Campaign Manager, Content Reviewer, Finance, Viewer. Organizations may additionally define Custom Roles by combining granular module × action permissions (see FR-RBAC-002).
+Module
+Owner
+Admin
+Campaign Manager
+Content Reviewer
+Finance
+Viewer
+Organization Settings &amp; Billing
+Full
+Full
+None
+None
+View
+None
+Team &amp; Role Management
+Full
+Full
+None
+None
+None
+None
+Creator Discovery &amp; Search
+Full
+Full
+Full
+View
+View
+View
+Creator CRM
+Full
+Full
+Full
+View
+View
+View
+Campaign Management
+Full
+Full
+Full
+View
+View
+View
+Content Approval
+Full
+Full
+Edit
+Full
+None
+View
+Contracts &amp; E-Signature
+Full
+Full
+Edit
+None
+View
+None
+Payments &amp; Payouts
+Full
+Full
+None
+None
+Full
+None
+Affiliate Tracking
+Full
+Full
+View
+None
+View
+View
+Messaging
+Full
+Full
+Full
+Edit
+View
+View
+Analytics &amp; Reporting
+Full
+Full
+Full
+View (engagement only)
+Full (financial)
+View
+Integrations
+Full
+Full
+None
+None
+None
+None
+Audit Log
+Full
+Full
+None
+None
+None
+None
+
+Legend: Full = View/Create/Edit/Delete/Approve · Edit = View/Create/Edit (no delete/approve) · View = read-only · None = module hidden entirely.
+
+6. Data Model / Entity Relationship Overview
+The following entities form the core relational schema. All entities carry an org_id (tenant) foreign key except system-level lookup tables; foreign keys are omitted below for brevity where implied by the relationship column.
+Entity
+Key Attributes
+Relationships
+Organization
+id, name, plan_tier, currency, timezone, created_at
+Has many Users, Creators, Campaigns
+User
+id, org_id, email, role_id, status, last_login_at
+Belongs to Organization; has one Role
+Role
+id, org_id (nullable for system roles), name, permissions[]
+Has many Users
+Creator
+id, org_id, name, primary_handle, authenticity_score
+Has many SocialAccounts, CampaignCreators, Contracts, Payouts
+SocialAccount
+id, creator_id, platform, handle, followers, engagement_rate, last_synced_at
+Belongs to Creator
+PipelineStage
+id, org_id, name, sort_order
+Has many Creators (current stage)
+Campaign
+id, org_id, name, type, objective, budget_minor, currency, start_date, end_date, status
+Has many CampaignCreators, belongs to Organization
+CampaignCreator
+id, campaign_id, creator_id, agreed_rate_minor, status
+Join entity between Campaign and Creator; has many Deliverables
+Deliverable
+id, campaign_creator_id, type, due_date, status
+Has many ContentAssets
+ContentAsset
+id, deliverable_id, version, file_url, status, submitted_at
+Belongs to Deliverable; has many Comments
+Comment
+id, content_asset_id, author_id, body, timestamp_ref
+Belongs to ContentAsset
+Contract
+id, campaign_creator_id, template_id, status, signed_pdf_url
+Belongs to CampaignCreator
+Payout
+id, campaign_creator_id, amount_minor, currency, method, status, approved_by
+Belongs to CampaignCreator
+AffiliateLink
+id, campaign_creator_id, url_slug, clicks, conversions
+Belongs to CampaignCreator; has many ConversionEvents
+ConversionEvent
+id, affiliate_link_id, order_value_minor, occurred_at, voided
+Belongs to AffiliateLink
+MessageThread
+id, org_id, creator_id, last_message_at
+Has many Messages
+Message
+id, thread_id, sender_id, body, attachments[]
+Belongs to MessageThread
+Notification
+id, user_id, type, read_at, payload
+Belongs to User
+Subscription
+id, org_id, plan, status, current_period_end
+Belongs to Organization
+AuditLogEntry
+id, org_id, actor_id, action, target_type, target_id, ip_address, created_at
+Belongs to Organization
+6.1 Core Relationship Notes
+Organization is the tenant root; every other entity chains back to exactly one Organization, enforced at the query layer.
+CampaignCreator is the central join entity — it is where rate, contract, payout, and affiliate link all attach, since a single Creator&apos;s terms differ per Campaign.
+Deliverable and ContentAsset are separated so that a single deliverable (e.g., &apos;1 Reel&apos;) can have multiple submitted versions without losing history.
+AuditLogEntry is append-only and never referenced as a foreign key target, to guarantee it can never be altered by cascading deletes.
+
+7. Phased Release Plan
+Phase 1 — MVP Foundation (Weeks 1–14)
+Ship a usable end-to-end workflow: find creators, manage relationships, run a campaign, approve content, and communicate — enough for a brand to replace spreadsheets and DMs.
+Modules delivered:
+Authentication &amp; Account Security
+Roles, Permissions &amp; Access Control
+Multi-Tenant Organization &amp; Workspace Management
+Onboarding &amp; Workspace Setup
+Creator Discovery &amp; Search (core)
+Creator Profiles &amp; Data Enrichment
+Creator CRM &amp; Relationship Management
+Campaign Management (core)
+Content Approval Workflow
+Communication Hub / Messaging
+Notifications &amp; Alerts (core)
+Phase 2 — Monetization &amp; Proof of ROI (Weeks 15–24)
+Enable brands to actually pay creators inside the platform and prove campaign ROI — the features that justify upgrading from free/trial to paid tiers.
+Modules delivered:
+Contracts &amp; E-Signature
+Payments &amp; Payouts
+Affiliate Tracking &amp; UTM Links
+Performance Analytics &amp; Reporting
+Billing &amp; Subscription (platform)
+Social Platform &amp; Third-Party Integrations (core: Instagram, TikTok, Shopify, Stripe)
+Phase 3 — Scale, Agencies &amp; Compliance (Weeks 25–32)
+Support agencies managing multiple clients, harden compliance posture, and add depth for power users and enterprise buyers.
+Modules delivered:
+Admin Panel &amp; Platform Configuration (full)
+Audit Log, Compliance &amp; Data Retention
+Agency multi-workspace features (within ORG module)
+Advanced Integrations (Zapier/Make, public API, webhooks)
+White-labeled Agency Reporting
+Custom Roles &amp; advanced RBAC
+
+8. Non-Functional Requirements
+Category
+Requirement
+Performance
+Discovery search results return within 1.5s for queries against up to 50M cached creator profiles.
+Scalability
+Architecture supports horizontal scaling of API and worker layers independently; target 10,000 concurrent organizations at GA.
+Availability
+99.9% uptime SLA for core application (Campaigns, CRM, Messaging); degraded-mode fallback for third-party data providers.
+Multi-Tenant Isolation
+Row-level tenant_id enforcement at the database layer on every table containing tenant data; verified via automated cross-tenant access tests in CI.
+Security
+SOC 2 Type II control alignment; encryption in transit (TLS 1.2+) and at rest (AES-256); field-level encryption for financial/tax data.
+Accessibility
+WCAG 2.1 AA compliance across all brand-facing and creator-portal UI.
+Localization
+UI text externalized for future i18n; initial launch in English with currency/timezone localization from day one.
+Browser Support
+Latest 2 versions of Chrome, Safari, Edge, Firefox; responsive down to 375px viewport for the creator portal.
+API Rate Limiting
+Public API limited to 100 requests/minute per API key on Growth tier, 500/minute on Enterprise, with 429 responses and Retry-After headers.
+Data Portability
+Full organization data export available in machine-readable format (JSON/CSV) at any time, independent of support intervention.
+
+9. Design System Reference
+Handoff-relevant design standards for the engineering and design teams building Influex, aligned with the design system already established for related products.
+Typeface: Inter Tight across all UI, with a modular type scale (12/14/16/20/24/32/40px).
+Spacing: strict 8px base grid for all padding, margins, and component sizing.
+Layout: Auto Layout-equivalent responsive containers; components built as variants (state: default/hover/active/disabled) rather than duplicated screens.
+Design tokens: color, spacing, radius, and typography values defined as tokens/variables, not hard-coded, to support light/dark theming and white-label agency branding (Section 4, Analytics module).
+Status pill component (shared): reused across CRM pipeline stages, Content Approval statuses, Contract statuses, and Payout statuses for visual consistency.
+Accessibility: WCAG 2.1 AA — minimum 4.5:1 contrast, visible focus states, full keyboard navigation on all interactive components.
+
+Total functional requirements documented: 228 across 19 modules.
